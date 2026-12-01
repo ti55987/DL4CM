@@ -30,6 +30,11 @@ HP_KEYS = ["units", "dropout", "dropout1", "dropout2", "learning_rate", "batch_s
 
 
 def main():
+    """Run one hyperparameter search for each budget in ``BUDGETS``.
+
+    Writes ``search_trials_<budget>a.csv`` to the output folder, with one row
+    per trial and the best trial first.
+    """
     # No options: both searches run. --help prints the docstring.
     argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
     os.makedirs(OUT_DIR, exist_ok=True)

@@ -49,6 +49,16 @@ def choose_different_array(array_of_arrays, correct_mapping):
   return chosen_array
 
 def action_softmax(action_func, beta):
+    """Turn action values into choice probabilities with a softmax.
+
+    Args:
+        action_func: Dict that maps each action id to its value. The ids must
+            be the integers 0 to n-1.
+        beta: Inverse temperature. Larger values give more deterministic choices.
+
+    Returns:
+        An array of length n, where entry ``a`` is the probability of action ``a``.
+    """
     scale = np.sum([np.exp(beta * f) for f in action_func.values()])
     prob = np.zeros(len(action_func))
     for a, f in action_func.items():
@@ -65,12 +75,14 @@ def generate_beta_with_diff_means_sim_vars(mean1, mean2, var, sz, a1=0, b1=1):
 
     # Compute alpha and beta for the original (0,1) Beta distribution
     def compute_alpha_beta(mean, var):
+        """Shape parameters of the Beta(0, 1) distribution with this mean and variance."""
         alpha = mean * (mean * (1 - mean) / var - 1)
         beta = (1 - mean) * (mean * (1 - mean) / var - 1)
         return alpha, beta
 
     # Adjusted mean for a Beta distribution within [a, b]
     def adjust_mean(mean, a, b):
+        """Rescale a mean from the range [a, b] to the range [0, 1]."""
         return (mean - a) / (b - a)
 
     # First distribution
@@ -92,6 +104,21 @@ def generate_beta_with_diff_means_sim_vars(mean1, mean2, var, sz, a1=0, b1=1):
     return dist1, dist2, alpha1, beta1, alpha2, beta2
 
 def generate_valid_mappings(num_stimuli, num_actions):
+    """List the stimulus-to-action mappings that a task block may use.
+
+    A mapping is a tuple that gives the correct action for each stimulus. Every
+    assignment of actions to stimuli is checked against a limit on how often
+    each action may appear. With 6 stimuli, each action must appear 1 to 3
+    times. With any other number of stimuli, each action may appear at most
+    once.
+
+    Args:
+        num_stimuli: Number of stimuli in the block.
+        num_actions: Number of available actions.
+
+    Returns:
+        A list of tuples of length ``num_stimuli``.
+    """
     # Create a list of possible actions
     actions = list(range(num_actions))
 

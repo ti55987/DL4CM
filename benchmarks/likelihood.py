@@ -10,6 +10,21 @@ BETA_MULTIPLIER = 20
 
 # 2PRL likelihood
 def prl2_neg_log_likelihood(data, parameters):
+    """Negative log-likelihood of a two-parameter Q-learning model.
+
+    The model has one learning rate and a softmax temperature, keeps a single
+    set of Q-values, and also updates the unchosen action counterfactually.
+    It assumes two actions, coded 0 and 1.
+
+    Args:
+        data: DataFrame with ``actions`` (0 or 1) and ``rewards`` (0 or 1)
+            columns in trial order.
+        parameters: Sequence ``(alpha, beta)``. ``beta`` is multiplied by
+            ``BETA_MULTIPLIER`` before it is used.
+
+    Returns:
+        The negative log-likelihood of the observed choices.
+    """
     alpha, beta = parameters
     beta = beta * BETA_MULTIPLIER  # why do it here?
 
@@ -29,6 +44,18 @@ def prl2_neg_log_likelihood(data, parameters):
 
 
 def rl2_sa_neg_log_likelihood(data, param_dict):
+    """Negative log-likelihood of the RL model with free ``alpha`` and ``beta``.
+
+    Fixes ``stickiness`` and ``phi`` at 0 and ``bias`` at 1, then calls
+    ``sa_neg_log_likelihood_v2``.
+
+    Args:
+        data: Agent data, as described in ``sa_neg_log_likelihood_v2``.
+        param_dict: Dict with the keys ``alpha`` and ``beta``.
+
+    Returns:
+        The negative log-likelihood of the observed choices.
+    """
     param_dict = {
         "alpha": param_dict["alpha"],
         "beta": param_dict["beta"],
@@ -40,6 +67,19 @@ def rl2_sa_neg_log_likelihood(data, param_dict):
 
 
 def rl3_sa_neg_log_likelihood(data, param_dict):
+    """Negative log-likelihood of the RL model with a learning rate per condition.
+
+    Fixes ``stickiness`` and ``phi`` at 0 and ``bias`` at 1, then calls
+    ``sa_neg_log_likelihood_v2``.
+
+    Args:
+        data: Agent data, as described in ``sa_neg_log_likelihood_v2``.
+        param_dict: Dict with the keys ``beta``, ``alpha0`` and ``alpha1``
+            (the learning rates of condition 0 and condition 1).
+
+    Returns:
+        The negative log-likelihood of the observed choices.
+    """
     param_dict = {
         "beta": param_dict["beta"],
         "alpha0": param_dict["alpha0"],
@@ -52,12 +92,37 @@ def rl3_sa_neg_log_likelihood(data, param_dict):
 
 
 def wm3_sa_neg_log_likelihood(data, parameters):
+    """Negative log-likelihood of the WM model with three free parameters.
+
+    Fixes ``alpha`` at 1 (values are updated in a single step) and ``bias`` at
+    1, then calls ``sa_neg_log_likelihood_v2``.
+
+    Args:
+        data: Agent data, as described in ``sa_neg_log_likelihood_v2``.
+        parameters: Sequence ``(beta, stickiness, phi)``.
+
+    Returns:
+        The negative log-likelihood of the observed choices.
+    """
     beta, sticky, phi = parameters
     param_dict = {"alpha": 1, "beta": beta, "stickiness": sticky, "phi": phi, "bias": 1}
     return sa_neg_log_likelihood_v2(data, param_dict)
 
 
 def rl4_sa_neg_log_likelihood(data, param_dict):
+    """Negative log-likelihood of the RL model with four free parameters.
+
+    Fixes ``phi`` at 0 and ``bias`` at 1, then calls
+    ``sa_neg_log_likelihood_v2``.
+
+    Args:
+        data: Agent data, as described in ``sa_neg_log_likelihood_v2``.
+        param_dict: Dict with the keys ``alpha``, ``neg_alpha``, ``beta`` and
+            ``stickiness``.
+
+    Returns:
+        The negative log-likelihood of the observed choices.
+    """
     param_dict = {
         "alpha": param_dict["alpha"],
         "beta": param_dict["beta"],
@@ -70,6 +135,28 @@ def rl4_sa_neg_log_likelihood(data, param_dict):
 
 
 def get_prl4_rpe(stimuli, actions, rewards, param_dict, num_actions=3, num_stimuli=6):
+    """Replay observed choices through the model and return its prediction errors.
+
+    The choices are given, so only the learning parameters (``alpha``,
+    ``neg_alpha`` and ``phi``) change the result. ``beta`` and ``stickiness``
+    are read but do not affect the output. Q-values start at 1 / num_actions
+    and are not reset inside the call, so pass one block at a time.
+
+    Args:
+        stimuli: Stimulus id on each trial, in trial order.
+        actions: Chosen action on each trial.
+        rewards: Reward on each trial, 0 or 1.
+        param_dict: Dict with ``alpha`` and ``stickiness``. Optional keys are
+            ``beta``, ``phi`` (default 0), ``bias`` and ``neg_alpha`` (defaults
+            to ``alpha``).
+        num_actions: Number of available actions.
+        num_stimuli: Number of stimuli.
+
+    Returns:
+        A tuple ``(rpe_history, chosen_q_values)``. For each trial, the
+        reward prediction error and the Q-value of the chosen action before
+        it was updated.
+    """
     parameters = {
         "alpha": param_dict["alpha"],
         "beta": param_dict.get("beta", 2.5),
@@ -115,6 +202,28 @@ def get_prl4_rpe(stimuli, actions, rewards, param_dict, num_actions=3, num_stimu
 
 # 2PRL-SA likelihood
 def sa_neg_log_likelihood_v2(data, param_dict):
+    """Negative log-likelihood of one agent under the PRL model.
+
+    Replays the agent's choices and feedback block by block with the ``PRL``
+    class, and sums the log-probability of each observed choice. Q-values are
+    reset at the start of every block, and the learning rate depends on the
+    condition of the block. The function only supports data with exactly 3
+    actions and 6 stimuli, and returns ``-inf`` otherwise.
+
+    Args:
+        data: DataFrame for one agent with the columns ``actions``,
+            ``stimuli``, ``rewards``, ``block_no`` and ``condition``.
+        param_dict: Dict of parameters. Required keys: ``phi``,
+            ``stickiness`` and ``bias``. Optional keys: ``alpha`` (default 1),
+            ``alpha0`` and ``alpha1`` (learning rate per condition, default
+            ``alpha``), ``neg_alpha`` (default: the condition's learning
+            rate), ``eps`` (default 0), and ``beta``. ``beta`` is multiplied
+            by ``BETA_MULTIPLIER``. If it is missing, the agent uses a
+            temperature of 25.
+
+    Returns:
+        The negative log-likelihood of the observed choices.
+    """
     from simulation.rl_models import PRL
 
     alpha = param_dict["alpha"] if "alpha" in param_dict else 1
@@ -170,6 +279,21 @@ def sa_neg_log_likelihood_v2(data, param_dict):
 
 
 def sa_mixture_neg_log_likelihood(data, param_dict):
+    """Negative log-likelihood of one agent under a mixture model.
+
+    Uses ``create_mixture_model`` from the ``mixture_models`` module, which is
+    not part of this repository, so the function only works if that module can
+    be imported.
+
+    Args:
+        data: DataFrame for one agent with the columns ``actions``,
+            ``stimuli``, ``rewards``, ``block_no`` and ``condition``.
+        param_dict: Dict of the mixture model's parameters. ``alpha``
+            (default 1) is used as the learning rate in both conditions.
+
+    Returns:
+        The negative log-likelihood of the observed choices.
+    """
     from mixture_models import create_mixture_model
 
     alpha = param_dict["alpha"] if "alpha" in param_dict else 1
@@ -200,6 +324,23 @@ def sa_mixture_neg_log_likelihood(data, param_dict):
 
 
 def prl4_neg_log_likelihood(actions, rewards, parameters):
+    """Negative log-likelihood of a four-parameter Q-learning model.
+
+    The model has separate learning rates for rewarded and unrewarded
+    outcomes, a softmax temperature, and a stickiness bonus for repeating the
+    previous action. It assumes two actions, coded 0 and 1, and also updates
+    the unchosen action counterfactually.
+
+    Args:
+        actions: Chosen action on each trial (0 or 1), in trial order.
+        rewards: Reward on each trial (0 or 1).
+        parameters: Sequence ``(alpha, neg_alpha, beta, stickiness)``.
+            ``alpha`` is the learning rate after a reward and ``neg_alpha``
+            after no reward. ``beta`` is multiplied by ``BETA_MULTIPLIER``.
+
+    Returns:
+        The negative log-likelihood of the observed choices.
+    """
     alpha, neg_alpha, beta, stickiness = parameters
 
     beta = beta * BETA_MULTIPLIER
@@ -332,6 +473,18 @@ def beta_prior(alpha, beta, lower=0, upper=1):
 
 
 def get_free_parameters(param_bounds_dict):
+    """List the parameters that are estimated rather than fixed.
+
+    A parameter is fixed when its lower and upper bounds are equal.
+
+    Args:
+        param_bounds_dict: Dict that maps each parameter name to a
+            ``(lower, upper)`` tuple.
+
+    Returns:
+        A list of the names of the free parameters, used to count the
+        parameters for AIC and BIC.
+    """
     param_names = [k for k, v in param_bounds_dict.items() if v[0] != v[1]]
     return param_names
 
@@ -363,6 +516,7 @@ def optimize_MLE(
 
     # Create a wrapper function that unpacks dictionary to list for the likelihood function
     def func(params_list, *args):
+        """Negative log-likelihood for a parameter list ordered like ``param_names``."""
         # Convert params list back to dictionary for tracking/debugging
         params_dict = {name: value for name, value in zip(param_names, params_list)}
         return likelihood_func(data, params_dict)
@@ -374,6 +528,7 @@ def optimize_MLE(
         history = []
 
         def callback(x):
+            """Record the objective value after each optimizer iteration."""
             history.append(func(x))
 
         init_params = [random.uniform(l, h) for l, h in bounds]
@@ -495,6 +650,11 @@ def process_agent_map(
 
     # Create a wrapper function that unpacks dictionary to list for the likelihood function
     def likelihood_func(d, params, *args):
+        """Negative log-likelihood from ``metadata["likelihood_func"]``.
+
+        Turns the parameter list into a dict and adds ``r0``, which comes from
+        ``metadata`` and defaults to 0.
+        """
         f = metadata["likelihood_func"]
         # Convert params list back to dictionary for tracking/debugging
         params_dict = {name: value for name, value in zip(param_names, params)}
@@ -503,6 +663,7 @@ def process_agent_map(
 
     # Define the uniform prior log probability function
     def log_prior(params):
+        """Sum of each parameter's log prior from ``metadata["prior_func"]``."""
         log_prob = 0.0
         pf = metadata["prior_func"]
         for name, value in zip(param_names, params):
@@ -516,6 +677,7 @@ def process_agent_map(
 
         # Define the function for this agent (negative log posterior)
         def neg_log_posterior(x, *args):
+            """Negative log posterior, up to a constant, for this agent's data."""
             # Negative log posterior = negative log likelihood - log prior
             return likelihood_func(sub_data, x) - log_prior(x)
 

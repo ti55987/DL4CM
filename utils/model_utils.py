@@ -4,6 +4,16 @@ import tensorflow as tf
 import os
 
 def set_seed(seed: int = 42) -> None:
+  """Seed every random number generator and request deterministic TensorFlow ops.
+
+  Seeds Python, NumPy and TensorFlow, sets the CuDNN determinism environment
+  variables, and enables TensorFlow op determinism. Determinism can make
+  training slower on some hardware. Setting ``PYTHONHASHSEED`` here only
+  affects processes started afterward, not the running interpreter.
+
+  Args:
+    seed: The seed to use.
+  """
   random.seed(seed)
   np.random.seed(seed)
   tf.random.set_seed(seed)

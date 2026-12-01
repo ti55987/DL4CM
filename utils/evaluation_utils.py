@@ -4,6 +4,17 @@ import pandas as pd
 import seaborn as sns
 
 def get_all_agents_rmse(y_true, y_pred, squared: bool=False):
+  """Compute the prediction error of each agent separately.
+
+  Args:
+    y_true: Sequence with one array of true values per agent.
+    y_pred: Sequence with one array of predicted values per agent, in the
+      same agent order as ``y_true``.
+    squared: If False (default), return the RMSE. If True, return the MSE.
+
+  Returns:
+    A list with one error value per agent.
+  """
   all_mse = []
   for a, pred in enumerate(y_pred):
     mse = mean_squared_error(y_true[a], pred, squared=squared)
@@ -12,6 +23,20 @@ def get_all_agents_rmse(y_true, y_pred, squared: bool=False):
   return all_mse
 
 def get_model_frequency(recovered_params):
+    """Count how often each model wins model comparison, by AIC and by BIC.
+
+    For every agent, the fitted model with the lowest AIC (and, separately,
+    the lowest BIC) is the winner. Tied models each count once.
+
+    Args:
+        recovered_params: DataFrame with one row per agent and fitted model,
+            with the columns ``data_model`` (the model that generated the
+            data), ``fit_model``, ``id`` (agent), ``aic`` and ``bic``.
+
+    Returns:
+        A DataFrame with the columns ``data_model``, ``fit_model``, ``type``
+        (``"aic"`` or ``"bic"``) and ``frequency`` (number of winning agents).
+    """
     aic_model_frequency = {'data_model': [], 'fit_model': [], 'frequency': [], 'type': []}
     for (data_model, id), df in recovered_params.groupby(['data_model', 'id']):
         # Find the best fit model with lowest AIC for this agent
@@ -26,6 +51,22 @@ def get_model_frequency(recovered_params):
     return aic_model_frequency
 
 def plot_delta_aic_bic(recovered_params, matrix_name, ax, normalize=True, vmin=None, vmax=None):
+    """Draw a heatmap of mean AIC or BIC for each data model and fitted model.
+
+    Args:
+        recovered_params: DataFrame with ``data_model`` and ``fit_model``
+            columns and a column named ``matrix_name``.
+        matrix_name: Column to plot, for example ``"aic"`` or ``"bic"``.
+        ax: Matplotlib axes to draw on.
+        normalize: If True, subtract the lowest value in each row, so the
+            best-fitting model for each data model shows 0 (a delta value).
+        vmin: Lower limit of the color scale.
+        vmax: Upper limit of the color scale.
+
+    Returns:
+        The axes with the heatmap. Rows are data models and columns are
+        fitted models.
+    """
     # Lower AIC values indicate better fit, so we'll use the mean AIC for each data_model/fit_model combination
     confusion_matrix = recovered_params.pivot_table(
         values=matrix_name,
@@ -62,6 +103,22 @@ def plot_delta_aic_bic(recovered_params, matrix_name, ax, normalize=True, vmin=N
     return ax
 
 def plot_confusion_matrix(data, matrix_name, ax):
+    """Draw a model-recovery confusion matrix from win counts.
+
+    Counts are normalized within each row, so each cell is the share of that
+    data model's agents that were best fit by the column's model.
+
+    Args:
+        data: DataFrame from ``get_model_frequency``, restricted to one
+            criterion (for example ``type == "aic"``). Otherwise the AIC and
+            BIC counts are added together.
+        matrix_name: Title of the plot.
+        ax: Matplotlib axes to draw on.
+
+    Returns:
+        The axes with the heatmap. Rows are the true data-generating models
+        and columns are the selected models.
+    """
     confusion_matrix_freq = data.pivot_table(
         values='frequency',
         index='data_model',
@@ -93,6 +150,16 @@ def plot_confusion_matrix(data, matrix_name, ax):
     return ax
 
 def add_corr_scores(ax, y_true, y_pred):
+  """Print R^2 and Pearson's r in the top-left corner of a plot.
+
+  Args:
+    ax: Matplotlib axes to annotate.
+    y_true: True values.
+    y_pred: Predicted values, in the same order.
+
+  Returns:
+    The annotated axes.
+  """
   r2 = r2_score(y_true, y_pred)
   ax.text(
       0.1,

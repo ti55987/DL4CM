@@ -142,6 +142,27 @@ def create_stim_sequence(reps, ns, show_plot=False):
     return np.array(seq)-1
 
 def remap_sequence(seq, num_stimuli_list, remap):
+    """Relabel the stimulus ids in a sequence.
+
+    Behavior depends on the type of ``seq``:
+
+    * NumPy array: the ``remap`` argument is not used. The ids are relabeled
+      with a new random permutation of ``range(num_stimuli_list[0])``, and the
+      array keeps its shape.
+    * Scalar: the id is looked up in the dict ``remap``, and returned
+      unchanged if it is not a key.
+    * List: each element is relabeled in turn. The recursive call in the
+      current code passes only two arguments, so it fails with a TypeError.
+
+    Args:
+        seq: A NumPy array, a scalar id, or a list of these.
+        num_stimuli_list: List with the number of stimuli per condition. Only
+            the first entry is used.
+        remap: Dict from old to new ids, used for scalars only.
+
+    Returns:
+        The relabeled sequence.
+    """
     if isinstance(seq, list):
         return [remap_sequence(subseq, remap) for subseq in seq]
     if isinstance(seq, np.ndarray):

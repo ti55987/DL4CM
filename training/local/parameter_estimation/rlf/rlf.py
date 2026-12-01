@@ -262,6 +262,12 @@ def write_results(out_dir: Path, summaries: list, per_agents: list) -> None:
 
 
 def main():
+    """Train and test every run in runs.csv.
+
+    For each run, saves the loss curve, the model and the label scaler. After
+    every run, rewrites the results tables with ``write_results``, so an
+    interrupted job keeps the runs that finished.
+    """
     # No options: every run of runs.csv is trained. --help prints the docstring.
     argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
 

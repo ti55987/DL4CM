@@ -219,6 +219,12 @@ def train_run(
 
 
 def main():
+    """Train and test every run in runs.csv.
+
+    For each run, writes ``<run_tag>_loss.csv`` and ``models/<run_tag>.keras``
+    to the output folder. At the end, writes ``summary.csv`` and
+    ``identification_per_agent.csv``.
+    """
     # No options: every run of runs.csv is trained. --help prints the docstring.
     argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
 

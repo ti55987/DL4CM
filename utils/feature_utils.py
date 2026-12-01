@@ -10,6 +10,14 @@ from tensorflow import one_hot
 
 
 class ParameterNormalizer:
+    """Normalize model parameters per parameter and map them back afterward.
+
+    Each parameter gets its own normalization method, set in
+    ``normalization_configs`` (see ``__init__``). Call ``fit_transform`` on the
+    training parameters, ``transform`` on validation or test parameters, and
+    ``inverse_transform`` to return network predictions to the original scale.
+    """
+
     def __init__(self, normalization_configs):
         """
         normalization_configs: dict defining how to normalize each parameter
@@ -115,6 +123,18 @@ class ParameterNormalizer:
 
 
 def get_labels(data, parameters):
+    """Collect one label per agent for each parameter.
+
+    Args:
+        data: DataFrame with an ``agentid`` column and one column per
+            parameter. A parameter is constant for an agent, so its mean over
+            the agent's rows is its value.
+        parameters: Names of the parameter columns to extract.
+
+    Returns:
+        A dict that maps each parameter name to an array of shape
+        ``(n_agents, 1)``. Agents are in sorted ``agentid`` order.
+    """
     name_to_labels = {}
     for l in parameters:
         name_to_labels[l] = data.groupby("agentid")[l].agg(["mean"]).to_numpy()
@@ -123,6 +143,22 @@ def get_labels(data, parameters):
 
 
 def get_condition_aware_labels(data, shared_parameters, conditioned_parameters):
+    """Collect per-agent labels, with a separate label per condition for some.
+
+    Args:
+        data: DataFrame with ``agentid`` and ``condition`` columns plus one
+            column per parameter.
+        shared_parameters: Parameters that are the same in every condition.
+        conditioned_parameters: Parameters that can differ by condition. Each
+            must be constant within an agent's condition, otherwise its label
+            is missing (NaN) for that agent.
+
+    Returns:
+        A dict of arrays of shape ``(n_agents, 1)``. Shared parameters keep
+        their name. Each conditioned parameter ``p`` gets one entry per
+        condition, named ``p0``, ``p1``, and so on. Conditions are assumed to
+        be numbered from 0.
+    """
     name_to_labels = get_labels(data, shared_parameters)
 
     grouped = data.groupby(["agentid", "condition"])
@@ -148,11 +184,33 @@ def get_condition_aware_labels(data, shared_parameters, conditioned_parameters):
 
 # Recovery helper functions
 def recover_parameter(prediction, scaler):
+    """Convert one parameter's normalized predictions to the original scale.
+
+    Args:
+        prediction: Array of shape ``(n_agents,)`` with normalized predictions.
+        scaler: The fitted scaler that normalized this parameter's labels.
+
+    Returns:
+        An array of shape ``(n_agents,)`` on the original scale.
+    """
     estimated = prediction.reshape(prediction.shape[0], 1)
     return scaler.inverse_transform(estimated)[:, 0]
 
 
 def get_recovered_parameters(name_to_scaler, name_to_true_parms, prediction):
+    """Pair each true parameter with the network's recovered estimate.
+
+    Args:
+        name_to_scaler: Dict of fitted scalers from ``normalize_train_labels``.
+        name_to_true_parms: Dict of true labels, as returned by ``get_labels``.
+        prediction: Network output of shape ``(n_agents, n_parameters)``. Its
+            columns must follow the alphabetical order of the parameter names,
+            which is the order ``normalize_train_labels`` uses.
+
+    Returns:
+        A DataFrame with one row per agent and two columns per parameter:
+        ``true_<name>`` and ``dl_<name>`` (the network's estimate).
+    """
     from collections import defaultdict
 
     sorted_label_names = list(name_to_true_parms.keys())
@@ -171,6 +229,18 @@ def get_recovered_parameters(name_to_scaler, name_to_true_parms, prediction):
 
 
 def normalize_train_labels(name_to_labels: dict):
+    """Standardize the training labels and fit one scaler per parameter.
+
+    Args:
+        name_to_labels: Dict of arrays of shape ``(n_agents, 1)``, as returned
+            by ``get_labels``.
+
+    Returns:
+        A tuple ``(labels, name_to_scaler)``. ``labels`` has shape
+        ``(n_agents, n_parameters)`` with the columns in alphabetical order of
+        the parameter names. ``name_to_scaler`` maps each name to its fitted
+        ``StandardScaler``.
+    """
     names = list(name_to_labels.keys())
     names.sort()
 
@@ -185,6 +255,16 @@ def normalize_train_labels(name_to_labels: dict):
 
 
 def normalize_val_labels(name_to_labels: dict, name_to_scaler: dict):
+    """Standardize validation or test labels with scalers fitted on training data.
+
+    Args:
+        name_to_labels: Dict of arrays of shape ``(n_agents, 1)``.
+        name_to_scaler: Scalers returned by ``normalize_train_labels``.
+
+    Returns:
+        An array of shape ``(n_agents, n_parameters)`` with the columns in
+        alphabetical order of the parameter names, matching the training labels.
+    """
     names = list(name_to_labels.keys())
     names.sort()
 
@@ -197,11 +277,32 @@ def normalize_val_labels(name_to_labels: dict, name_to_scaler: dict):
 
 
 def concat_blocks(f):
+    """Merge the block and trial axes into one long sequence per agent.
+
+    Args:
+        f: Tensor of shape ``(n_agent, n_block, n_trial, n_feature)``.
+
+    Returns:
+        A tensor of shape ``(n_agent, n_block * n_trial, n_feature)``.
+    """
     n_a, n_b, n_t, n_d = f.shape
     return tf.reshape(f, [n_a, n_b * n_t, n_d])
 
 
 def get_block_features(data):
+    """Build reward and one-hot action features, organized by block.
+
+    The rows of ``data`` must be ordered by agent, then block, then trial, and
+    every agent must have the same number of blocks and trials.
+
+    Args:
+        data: DataFrame with ``agentid``, ``block_no``, ``trials``,
+            ``actions`` and ``rewards`` columns.
+
+    Returns:
+        A tensor of shape ``(n_agent, n_block, n_trial, 1 + n_actions)``. The
+        first feature is the reward, and the rest are the one-hot action.
+    """
     n_agent = len(data["agentid"].unique())
     n_trial = len(data["trials"].unique())
     n_block = len(data["block_no"].unique())
@@ -226,6 +327,27 @@ def get_block_features(data):
 def extract_features_blockless(
     data, input_list, onehot_coding_features=[], block_col="block_no"
 ):
+    """Stack the chosen columns into one input sequence per agent.
+
+    The blocks of an agent are joined into a single sequence. The rows must
+    already be in the order you want the network to see, grouped by agent, and
+    every agent must have the same number of trials. Columns are cast to
+    integers, so fractional values are truncated.
+
+    Args:
+        data: DataFrame with an ``agentid`` column, a ``trials`` column, the
+            block column and every column in ``input_list``.
+        input_list: Names of the feature columns, in the order they should
+            appear in the output.
+        onehot_coding_features: Names from ``input_list`` to one-hot encode.
+            Each one is replaced by one channel per category, in the same
+            position.
+        block_col: Name of the block column.
+
+    Returns:
+        An array of shape ``(n_agent, n_trials_per_agent, n_features)``, where
+        ``n_trials_per_agent`` adds up the trials of all blocks.
+    """
     from sklearn.preprocessing import OneHotEncoder
 
     agentids = data.agentid.unique()
@@ -271,6 +393,22 @@ def extract_features_blockless(
 
 
 def extract_features(data, input_list, block_col="block_no"):
+    """Stack the chosen columns into an array that keeps the block structure.
+
+    The rows must be ordered by agent, then block, then trial, with the same
+    number of trials in every block. Columns are cast to integers.
+
+    Args:
+        data: DataFrame with ``agentid`` and ``trials`` columns and every
+            column in ``input_list``.
+        input_list: Names of the feature columns.
+        block_col: Name of the block column. If ``data`` has no such column,
+            the data is treated as a single block per agent.
+
+    Returns:
+        An array of shape ``(n_agent, n_block, n_trial, n_features)``, or
+        ``(n_agent, n_trial, n_features)`` when there is no block column.
+    """
     n_agent = len(data["agentid"].unique())
     n_trial = len(data["trials"].unique())
 
@@ -294,6 +432,21 @@ def extract_features(data, input_list, block_col="block_no"):
 
 
 def get_block_onehot_features(data, input_list):
+    """One-hot encode categorical columns and organize them by block.
+
+    The rows must be ordered by agent, then block, then trial. Every distinct
+    value in a column becomes one channel.
+
+    Args:
+        data: DataFrame with ``agentid``, ``block_no`` and ``trials`` columns
+            and every column in ``input_list``.
+        input_list: Names of the categorical columns to encode.
+
+    Returns:
+        A tensor of shape ``(n_agent, n_block, n_trial, n_channels)``, where
+        ``n_channels`` is the total number of distinct values across the
+        listed columns.
+    """
     n_agent = len(data["agentid"].unique())
     n_trial = len(data["trials"].unique())
     n_block = len(data["block_no"].unique())
@@ -339,6 +492,22 @@ def cut_block_data(block_data):
 
 
 def get_stimuli_iter_acc_vectorized(data):
+    """Number each presentation of a stimulus within a stretch of trials.
+
+    ``stim_iter`` is 1 the first time a stimulus appears in ``data`` and
+    increases by 1 each time the same stimulus appears again.
+
+    Args:
+        data: DataFrame for one agent and block (or one run between switches),
+            in trial order, with ``stimuli``, ``iscorrectaction``,
+            ``condition``, ``actions`` and ``trials`` columns.
+
+    Returns:
+        A dict of lists, one value per row: ``stim_iter``, ``stimuli``,
+        ``rewards``, ``condition``, ``actions`` and ``trials``. Note that
+        ``rewards`` holds ``iscorrectaction`` (whether the chosen action was
+        correct), not the reward the agent received.
+    """
     # Create a Series of stimulus counts
 
     # Initialize the count dictionary
@@ -404,6 +573,25 @@ def get_iter_acc_without_switches(train_df):
 
 
 def get_iter_acc_with_switches(train_df):
+    """Compute stimulus iterations when the correct mapping switches in a block.
+
+    Each block is cut into runs at the trials flagged in ``isswitch``, and
+    ``stim_iter`` restarts at 1 in every run. Use
+    ``get_iter_acc_without_switches`` when the data has no switches.
+
+    Args:
+        train_df: DataFrame with ``agentid``, ``block_no``, ``isswitch``,
+            ``trials``, ``stimuli``, ``iscorrectaction``, ``condition`` and
+            ``actions`` columns. ``set_size`` is optional and defaults to 6.
+
+    Returns:
+        A DataFrame with one row per trial, ordered by agent, then block, then
+        trial, and the columns ``stim_iter``, ``rewards``, ``block_no``,
+        ``condition``, ``agentid``, ``isswitch``, ``set_size``, ``trials``,
+        ``actions`` and ``stimuli``. ``rewards`` holds ``iscorrectaction``.
+        The index is new (0 to n-1), so attach other columns from the input
+        by position, for example with ``.to_list()``.
+    """
     iter_acc = {
         "stim_iter": [],
         "rewards": [],
@@ -445,6 +633,16 @@ def get_iter_acc_with_switches(train_df):
 
 
 def get_stimulus_iteration_array(data, key="stimulus"):
+    """Count how many times each stimulus has appeared so far.
+
+    Args:
+        data: DataFrame in trial order.
+        key: Name of the stimulus column.
+
+    Returns:
+        A list with one value per row. It is 1 for the first appearance of a
+        stimulus, 2 for the second, and so on.
+    """
     iteration_count = {}
     iteration_array = []
     for stim in data[key]:
@@ -459,6 +657,19 @@ def get_stimulus_iteration_array(data, key="stimulus"):
 
 
 def get_stimulus_iteration(all_agent_data, key="stimulus"):
+    """Count stimulus appearances separately for each agent.
+
+    The counts continue across an agent's blocks and do not reset between them.
+
+    Args:
+        all_agent_data: DataFrame in trial order with an ``agentid`` column.
+        key: Name of the stimulus column.
+
+    Returns:
+        A list ordered by agent id, then by row order within each agent. It
+        matches the rows of ``all_agent_data`` only when that frame is sorted
+        by agent.
+    """
     iteration_array = []
     for _, a_data in all_agent_data.groupby("agentid"):
         iteration_array.extend(get_stimulus_iteration_array(a_data, key))

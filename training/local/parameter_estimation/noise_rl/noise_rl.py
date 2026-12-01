@@ -214,6 +214,13 @@ def train_run(
 
 
 def main():
+    """Train and test every run in runs.csv.
+
+    For each run, saves the loss curve, the model and the label scaler. After
+    every run, rewrites ``recovery_summary.csv``, ``recovery_per_agent.csv``
+    and ``feature_importance.csv``, so an interrupted job keeps the runs that
+    finished.
+    """
     # No options: every run of runs.csv is trained. --help prints the docstring.
     argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
 

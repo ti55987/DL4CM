@@ -22,6 +22,20 @@ def block_shuffle_1d(x, block_size, rng):
 
 
 def mse_ignore_nan(y_true, y_pred, mask=None):
+    """Compute the mean squared error over the valid entries only.
+
+    An entry is valid when ``y_true`` is finite and, if given, ``mask`` is
+    true there.
+
+    Args:
+        y_true: True values. NaN and infinite entries are skipped.
+        y_pred: Predictions, with the same shape as ``y_true``.
+        mask: Optional array of the same shape. Entries where it is false are
+            skipped.
+
+    Returns:
+        The mean squared error as a float, or NaN if no entry is valid.
+    """
     y_true = np.asarray(y_true, dtype=np.float32)
     y_pred = np.asarray(y_pred, dtype=np.float32)
     valid = np.isfinite(y_true)

@@ -3,6 +3,23 @@ from scipy.stats import ttest_rel
 from scipy.special import psi
 
 def get_annotations(res, y_key):
+    """Test the two goal conditions against each other within each set size.
+
+    For every set size, run a two-sided paired t-test between the rows of
+    condition ``"GOAL:0"`` and condition ``"GOAL:1"``, and print the p-value.
+    Rows are paired by position, not by agent id, so both conditions must list
+    the same agents in the same order.
+
+    Args:
+        res: DataFrame with ``set_size`` and ``condition`` columns and a
+            column named ``y_key``.
+        y_key: Name of the column to compare.
+
+    Returns:
+        A list with one tuple per set size,
+        ``(("GOAL:0", set_size), ("GOAL:1", set_size), p_value)``, where the
+        set size is converted to a string.
+    """
     annotations = []
     for sz in res.set_size.unique():
         reverse = res[(res.set_size == sz) & (res.condition == "GOAL:0")]

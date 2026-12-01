@@ -42,6 +42,11 @@ def build_model_factory(feature_dim: int, output_dims: int):
     """The search space of parameter_estimation_workflow.ipynb, written for keras-tuner."""
 
     def build_model(hp):
+        """Build and compile a model from the hyperparameters sampled for a trial.
+
+        Also registers ``batch_size`` as a hyperparameter so that the tuner
+        samples it. ``BatchSizeBayesianOptimization`` then passes it to ``fit``.
+        """
         params = {
             "feature_dim": feature_dim,
             "output_dims": output_dims,
@@ -61,6 +66,7 @@ class BatchSizeBayesianOptimization(kt.BayesianOptimization):
     """Fits each trial with its sampled batch_size, which keras-tuner would otherwise leave unused."""
 
     def run_trial(self, trial, *args, **kwargs):
+        """Run one trial, using the batch size sampled for it when fitting."""
         batch_size = trial.hyperparameters.values.get("batch_size")
         if batch_size is not None:
             kwargs["batch_size"] = batch_size
@@ -68,6 +74,11 @@ class BatchSizeBayesianOptimization(kt.BayesianOptimization):
 
 
 def main():
+    """Run one hyperparameter search for each budget and cumulative feature set.
+
+    Writes ``search_trials_<budget>a_<k>.csv`` for each search and
+    ``search_best.csv`` with the best trial of every search, to the output folder.
+    """
     # No options: the 18 searches run in turn. --help prints the docstring.
     argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
     os.makedirs(OUT_DIR, exist_ok=True)
