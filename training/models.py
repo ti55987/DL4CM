@@ -10,6 +10,9 @@ from tensorflow.keras.layers import (
 )
 from tensorflow.keras.optimizers import Adam
 
+# Runs when this module is imported, so any notebook or script that imports it
+# gets reproducible weight initialization and op-level determinism. Determinism
+# can make training slower on some hardware.
 tf.keras.utils.set_random_seed(11)
 tf.config.experimental.enable_op_determinism()
 
@@ -25,6 +28,25 @@ def create_gru_model(
     dropout2: float = 0.1,
     output_activation: str = "linear",
 ):
+    """Build a GRU network that maps a whole sequence to one output vector.
+
+    Architecture: GRU (last state only) -> dropout -> dense (units / 2, ReLU)
+    -> dropout -> dense (units / 4, ReLU) -> dropout -> dense output.
+
+    Args:
+        feature_dim: Number of input features per trial.
+        output_dims: Size of the output vector.
+        units: Number of GRU units.
+        dropout: Dropout rate after the GRU.
+        dropout1: Dropout rate after the first dense layer.
+        dropout2: Dropout rate after the second dense layer.
+        output_activation: Activation of the output layer, for example
+            ``"linear"`` for regression or ``"softmax"`` for classification.
+
+    Returns:
+        An uncompiled ``keras.Model``. It takes an input of shape
+        ``(batch, time, feature_dim)`` and returns ``(batch, output_dims)``.
+    """
     activation_func = "relu"
 
     encoder_inputs = layers.Input(shape=(None, feature_dim))
@@ -50,6 +72,29 @@ def create_lasenet(
     dropout1: float = 0.2,
     dropout2: float = 0.1,
 ):
+    """Build LaseNet, a bidirectional GRU that infers a latent value per trial.
+
+    Unlike ``create_gru_model``, it keeps the full sequence of GRU outputs, so
+    it makes one prediction for every trial. Architecture: bidirectional GRU
+    -> dropout -> dense (units / 2, ReLU) -> dropout -> dense (units / 4,
+    ReLU) -> dropout -> one or two output heads.
+
+    Args:
+        feature_dim: Number of input features per trial.
+        discrete_output_dim: Number of classes of the discrete latent. A
+            softmax head named ``discrete_latent`` is added when it is above 0.
+        continuous_output_dim: Number of continuous latents. A linear head
+            named ``continuous_latent`` is added when it is above 0.
+        units: Number of GRU units per direction.
+        dropout: Dropout rate after the GRU.
+        dropout1: Dropout rate after the first dense layer.
+        dropout2: Dropout rate after the second dense layer.
+
+    Returns:
+        An uncompiled ``keras.Model`` with input shape
+        ``(batch, time, feature_dim)`` and one output of shape
+        ``(batch, time, dim)`` for each head that was requested.
+    """
     activation_func = "relu"
     # Bidirectional
     encoder_inputs = layers.Input(shape=(None, feature_dim))
@@ -79,6 +124,16 @@ def create_lasenet(
 
 
 def get_model_for_parameter_estimation(params):
+    """Build and compile a GRU regressor for parameter estimation.
+
+    Args:
+        params: Dict with the keys ``feature_dim``, ``output_dims`` (number
+            of parameters to estimate), ``units``, ``dropout``, ``dropout1``,
+            ``dropout2`` and ``learning_rate``.
+
+    Returns:
+        A ``keras.Model`` compiled with the Adam optimizer and the MSE loss.
+    """
     model = create_gru_model(
         params["feature_dim"],
         params["output_dims"],
@@ -95,6 +150,18 @@ def get_model_for_parameter_estimation(params):
     return model
 
 def get_model_for_model_identification(params):
+    """Build and compile a GRU classifier for model identification.
+
+    Args:
+        params: Dict with the keys ``feature_dim``, ``output_dims`` (number
+            of candidate models), ``units``, ``dropout``, ``dropout1``,
+            ``dropout2`` and ``learning_rate``.
+
+    Returns:
+        A ``keras.Model`` with a softmax output, compiled with the Adam
+        optimizer, categorical cross-entropy loss and accuracy as a metric.
+        Labels must be one-hot encoded.
+    """
     model = create_gru_model(
         params["feature_dim"],
         params["output_dims"],
@@ -113,6 +180,19 @@ def get_model_for_model_identification(params):
     return model
 
 def get_lasenet_for_continuous_output(params):
+    """Build and compile LaseNet to predict continuous trial-wise latents.
+
+    Args:
+        params: Dict with the keys ``feature_dim``, ``discrete_output_dim``,
+            ``continuous_output_dim``, ``units``, ``dropout``, ``dropout1``,
+            ``dropout2`` and ``learning_rate``.
+
+    Returns:
+        A ``keras.Model`` compiled with the Adam optimizer. Only the
+        ``continuous_latent`` output has a loss (MSE). If
+        ``discrete_output_dim`` is above 0, the discrete head is built but is
+        not trained by this compile step.
+    """
     lasenet = create_lasenet(
         params["feature_dim"],
         params["discrete_output_dim"],

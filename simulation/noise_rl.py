@@ -17,6 +17,20 @@ N_BLOCKS = 16
 
 
 def generate_noise_rl_parameters(n_agents, default_params={}):
+    """Sample parameters for agents of the noisy RL model.
+
+    Args:
+        n_agents: Number of agents to sample.
+        default_params: Not used. The fixed values are set inside the function.
+
+    Returns:
+        A list of ``n_agents`` dicts with the keys ``alpha_c`` (learning rate
+        of the previously chosen option, 0.05 to 0.8), ``alpha_u`` (learning
+        rate of the unchosen option, 0.05 to 0.8), ``beta`` (inverse
+        temperature, fixed at 35), ``epsilon`` (update noise, 0.01 to 1) and
+        ``rep_bias`` (bias toward repeating the last choice, -0.25 to 0.5).
+        Pass the list to ``simulate_noisy_rl_agents``.
+    """
     default_params = {
         "beta": 35,
     }
@@ -39,6 +53,22 @@ def generate_noise_rl_parameters(n_agents, default_params={}):
 
 
 def random_walk(T, points_range=[0.1, 0.99], tau=3, omega=1.5):
+    """Generate the payoff of one option as a noisy random walk.
+
+    A hidden mean ``r_hat`` follows a beta random walk, and the payoff on each
+    trial is drawn from a beta distribution centered on ``r_hat``. A larger
+    ``tau`` makes the hidden mean drift more slowly, and a larger ``omega``
+    makes the payoff less noisy around it.
+
+    Args:
+        T: Number of trials.
+        points_range: Range of the uniform draw for the first hidden mean.
+        tau: Controls how slowly the hidden mean changes.
+        omega: Controls how tightly the payoff follows the hidden mean.
+
+    Returns:
+        An array of ``T`` payoffs between 0 and 1.
+    """
     r_hat = np.zeros(T)
     r = np.zeros(T)
     for t in range(T):
@@ -134,6 +164,20 @@ def simulate_noisy_rl(rewards, sample):
 
 
 def simulate_noisy_rl_agent(a, params_dist):
+    """Simulate one agent on a freshly generated task.
+
+    Args:
+        a: Agent id, written to the ``subj_code`` column.
+        params_dist: Dict with the keys ``alpha_c``, ``alpha_u``, ``beta``,
+            ``epsilon`` and ``rep_bias`` for this agent.
+
+    Returns:
+        A DataFrame with one row per trial: the block and trial numbers, both
+        payoffs (``reward0``, ``reward1``), the payoffs seen on the trial
+        (``obs_reward0``, ``obs_reward1``), the chosen ``action``, whether it
+        was the higher-valued option (``greedy_choice``), the two Q-values
+        (``q_value0``, ``q_value1``) and the agent's parameters.
+    """
     rewards = task_setup()
     sample = [params_dist[p] for p in ["alpha_c", "alpha_u", "beta", "epsilon", "rep_bias"]]
     trajectories, actions, obs_rewards, greedy_choices = simulate_noisy_rl(rewards, sample)

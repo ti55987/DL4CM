@@ -17,7 +17,39 @@ def simulate_agent(
     all_seq,
     params_dist={},
 ):
+    """Simulate one agent over all blocks of the task.
 
+    Half of the blocks are assigned to each of two conditions, in a shuffled
+    order. The conditions can differ in set size, in how often the correct
+    mapping switches, and (optionally) in the learning rate.
+
+    Args:
+        a: Agent id, written to the ``agentid`` column.
+        pval: Probability that feedback is valid.
+        num_blocks: Total number of blocks. Must be even.
+        num_stimuli_list: Number of stimuli (set size) for condition 0 and
+            condition 1, for example ``[6, 6]``.
+        min_switches: Minimum cumulative reward before the correct mapping can
+            switch, for condition 0 and condition 1.
+        iter_per_stimuli: Number of presentations of each stimulus per block.
+            A block has ``num_stimuli * iter_per_stimuli`` trials.
+        num_actions: Number of available actions.
+        all_seq: Stimulus sequences for this agent, one per block, so that
+            ``all_seq[block_no]`` gives the stimulus on each trial.
+        params_dist: Dict of the agent's parameters. Required keys are
+            ``beta``, ``phi``, ``stickiness``, ``bias`` and ``eps``, plus
+            either ``alpha`` or both ``alpha0`` and ``alpha1`` (a learning
+            rate per condition). ``neg_alpha`` is optional and defaults to the
+            rewarded learning rate. ``beta`` is multiplied by 20 before it is
+            passed to the agent.
+
+    Returns:
+        A DataFrame with one row per trial, concatenated across blocks. It has
+        the columns from ``PRL.simulate_block`` and these additions:
+        ``delay_since_last_stimuli`` (trials since the same stimulus last
+        appeared, 0 for its first appearance), ``block_no``, ``condition``,
+        ``set_size``, and ``alpha0`` and ``alpha1`` when they were given.
+    """
     agent = PRL(
         beta=params_dist["beta"] * 20,
         pval=pval,

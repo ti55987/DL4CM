@@ -8,6 +8,29 @@ import random
 
 
 class PRL:
+    """Probabilistic reversal-learning agent: Q-learning with forgetting.
+
+    The agent keeps a Q-value for every (stimulus, action) pair. It learns with
+    separate learning rates for rewarded and unrewarded outcomes, updates the
+    unchosen actions counterfactually, forgets toward the uniform value
+    (``phi``), prefers to repeat its previous action (``stickiness``), and
+    occasionally picks a random action (``eps``).
+
+    Args:
+        beta: Softmax inverse temperature. Larger values give more
+            deterministic choices.
+        pval: Probability that feedback is valid, i.e. that the reward equals
+            whether the chosen action was correct.
+        id: Agent identifier, written to the ``agentid`` column of the output.
+        phi: Forgetting rate in [0, 1]. Each trial every Q-value moves this
+            fraction of the way back to 1 / num_actions.
+        stickiness: Value bonus added to the previously chosen action before
+            the softmax. Negative values make the agent avoid repeating.
+        bias: Multiplier applied to the negative learning rate, so the
+            learning rate after an unrewarded outcome is ``neg_alpha * bias``.
+        eps: Probability of choosing uniformly at random (lapse noise).
+    """
+
     def __init__(
         self,
         beta,
@@ -30,6 +53,21 @@ class PRL:
         self.eps = eps
 
     def init_model(self, alpha, neg_alpha, stimuli, actions, mapping):
+        """Reset the agent for a new block.
+
+        Sets the learning rates and the set of possible correct mappings, and
+        resets every Q-value to 1 / num_actions.
+
+        Args:
+            alpha: Learning rate after a rewarded outcome.
+            neg_alpha: Learning rate after an unrewarded outcome, before it is
+                scaled by ``bias``.
+            stimuli: Iterable of the stimulus ids shown in this block.
+            actions: Iterable of the available action ids.
+            mapping: Sequence of valid mappings. Each mapping is a tuple that
+                gives the correct action for each stimulus. One of them is
+                chosen as the correct mapping in ``simulate_block``.
+        """
         self.alphas = [neg_alpha * self.bias, alpha]
         actions = set(actions)
         stimuli = set(stimuli)
@@ -41,6 +79,28 @@ class PRL:
             self.__Q[st] = {ac: self.random_action for ac in actions}
 
     def simulate_block(self, num_trials, stimuli, min_switch):
+        """Simulate one block of the task.
+
+        A correct mapping is drawn at random. After the agent has collected
+        ``min_switch`` plus a random 0 to 5 rewards, the correct mapping
+        switches to a different one, and the following trial is flagged in
+        ``isswitch``.
+
+        Args:
+            num_trials: Number of trials in the block.
+            stimuli: Stimulus shown on each trial, indexable by trial number.
+            min_switch: Minimum cumulative reward before the correct mapping
+                can switch.
+
+        Returns:
+            A DataFrame with one row per trial. Per-trial columns are
+            ``actions``, ``stimuli``, ``correct_actions``, ``rewards``,
+            ``trials``, ``isswitch``, ``iscorrectaction`` and ``rpe_history``.
+            The agent parameters are repeated on every row: ``alpha`` (rewarded
+            learning rate), ``neg_alpha`` (unrewarded learning rate, already
+            scaled by ``bias``), ``bias``, ``beta``, ``phi``, ``stickiness``,
+            ``agentid`` and ``eps``.
+        """
         data = {
             "actions": [],
             "stimuli": [],
@@ -90,6 +150,18 @@ class PRL:
         return data
 
     def select_action(self, st, correct_action, previous_action=-1):
+        """Sample an action for a stimulus and generate the feedback.
+
+        Args:
+            st: Stimulus id.
+            correct_action: The correct action for this stimulus.
+            previous_action: Action chosen on the previous trial, or -1 if
+                there is none (for example on the first trial of a block).
+
+        Returns:
+            A tuple ``(action, reward)``. The reward is 1 for a correct action
+            and 0 otherwise, and is flipped with probability ``1 - pval``.
+        """
         pi = self.get_policy(st, previous_action)
         ac = np.random.choice(
             self.num_actions, p=pi
@@ -106,6 +178,23 @@ class PRL:
         return ac, reward
 
     def update_values(self, st, ac, reward):
+        """Update the Q-values after one trial.
+
+        First, every Q-value for every stimulus decays toward 1 / num_actions
+        at rate ``phi``. Then the chosen action moves toward the reward with
+        the learning rate that matches the outcome. Each unchosen action for
+        the same stimulus is updated counterfactually, toward ``1 - reward``,
+        with the same learning rate.
+
+        Args:
+            st: Stimulus id shown on this trial.
+            ac: Action chosen.
+            reward: Feedback received, 0 or 1.
+
+        Returns:
+            A tuple ``(rpe, rpe_unchosen)``: the reward prediction error of the
+            chosen action and of the last unchosen action that was updated.
+        """
         # Forgetting - fix to case with different Q/W
         for s, action_to_prob in self.__Q.items():
             for a in action_to_prob.keys():
@@ -132,6 +221,20 @@ class PRL:
         return rpe, rpe_unchosen
 
     def get_policy(self, stimulus, previous_action=-1):
+        """Return the choice probabilities for a stimulus.
+
+        The previous action gets a ``stickiness`` bonus, the Q-values go
+        through a softmax with inverse temperature ``beta``, and the result is
+        mixed with a uniform distribution using ``eps``.
+
+        Args:
+            stimulus: Stimulus id.
+            previous_action: Action chosen on the previous trial, or -1 to
+                skip the stickiness bonus.
+
+        Returns:
+            A list with the probability of each action. It sums to 1.
+        """
         Q_st = self.__Q[stimulus].copy()
         if previous_action != -1:
             Q_st[previous_action] = Q_st[previous_action] + self.stickiness
